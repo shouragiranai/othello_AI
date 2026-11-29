@@ -2,3 +2,4 @@ dist/
 node_modules/
 # 定石ブック（第三者のデータのためコミットしない。tools/convert_book.py で作成）
 engine/book.bin*
+__pycache__/
