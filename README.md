@@ -5,7 +5,10 @@
 
 ## 使い方
 
-- `index.html` をブラウザで開く。1ファイル版が欲しいときは `node scripts/build.js` → `dist/othello-coach.html`
+- Webサーバ経由で `index.html` を開く（例: `python3 -m http.server` → http://localhost:8000/ ）。
+  読みには **Edax**（WebAssembly版、初回に約9MBの評価データを読み込み）を使う。
+- `index.html` をファイルとして直接開いた場合や、Edaxを読み込めない環境では内蔵AIに自動で切り替わる（画面に「読み: …」と表示）。
+- 1ファイル版: `node scripts/build.js` → `dist/othello-coach.html`（内蔵AIのみ）
 - モード: あなたが黒 / あなたが白 / 検討モード（両方自分で打つ）
 - 盤上の各マスに評価（最善・好手・普通・疑問手・悪手）を表示。右の候補手一覧をタップすると理由の詳細と「相手の応手」を確認できる
 - 打った後は「あなたの手の講評」と、最善手でなければ「最善手とその理由」を表示
@@ -13,9 +16,9 @@
 
 ## 解説の仕組み
 
-1. **探索で損得を測る**（`src/ai.js`）
-   反復深化αβ探索で各手の評価値（おおよその石差）を出し、最善手との差で評価ラベルを決める。
-   空きマス14以下は完全読みで正確な石差を出す。
+1. **探索で損得を測る**（`src/engine.js`）
+   [Edax](https://github.com/abulmo/edax-reversi) で全合法手の評価値（最終石差の予想）を出し、最善手との差で評価ラベルを決める。
+   終盤はEdaxの完全読みで正確な石差になる。Edaxが使えない場合は内蔵AI（`src/ai.js`、αβ探索＋空き14以下の完全読み）。
 2. **理論に基づく特徴量で理由を作る**（`src/explain.js`）
 
 | 観点 | 何を見ているか |
@@ -30,9 +33,21 @@
 
 読みの結果と理論の目安が食い違う場合（理論上は欠点があるが読むと最善、など）は、その旨を明示します。
 
+## Edax（エンジン）について
+
+- `engine/edax.js` `engine/edax.wasm` は Edax を Emscripten でビルドしたもの、`engine/eval.dat.gz` は Edax v4.4 の評価データ。
+- 再ビルド: Emscripten を有効にして `engine/build.sh`（Edaxのコミット固定、wasm32向けの1行修正を自動で適用）。
+- 公開している関数は `engine/edax_wasm.c` の `ew_init` / `ew_analyze`（全合法手の評価値・深さを返す）。
+- AIの強さ: 弱い＝内蔵AI、普通＝Edaxレベル4、強い＝レベル10、最強＝レベル16。候補手の解説はレベル14。
+
+## ライセンス
+
+Edax が GPL-3.0 のため、このアプリ全体も GPL-3.0（`LICENSE`）。
+
 ## テスト
 
 ```
 node test/test.js       # ルール、完全読み＝全探索の一致、解説生成
 node test/selfplay.js   # AI同士で1局打って全局面の解説を生成
+node test/edax.test.js  # Edax(wasm): 虎定石の最善手、終盤の完全読みが内蔵AIと一致
 ```

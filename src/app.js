@@ -1,19 +1,21 @@
 /* 画面制御 */
 (function () {
   'use strict';
-  const O = window.Othello, AI = window.OthelloAI, E = window.OthelloExplain;
+  const O = window.Othello, E = window.OthelloExplain, ENG = window.OthelloEngine;
   const $ = (id) => document.getElementById(id);
+  // edax: Edaxのレベル（深さの目安）, builtin: Edaxが使えないときの内蔵AI設定, slack: この石差以内の手からランダムに選ぶ
   const LEVELS = {
-    weak: { timeMs: 80, maxDepth: 2, exactAt: 8, slack: 5 },
-    normal: { timeMs: 700, exactAt: 14, slack: 0 },
-    strong: { timeMs: 2000, exactAt: 16, slack: 0 },
+    weak: { forceBuiltin: true, builtin: { timeMs: 80, maxDepth: 2, exactAt: 8 }, slack: 5 },
+    normal: { edax: 4, builtin: { timeMs: 500, exactAt: 12 }, slack: 1 },
+    strong: { edax: 10, builtin: { timeMs: 1500, exactAt: 14 }, slack: 0 },
+    max: { edax: 16, builtin: { timeMs: 3000, exactAt: 16 }, slack: 0 },
   };
-  const HINT_OPTS = { timeMs: 900, exactAt: 14 };
+  const HINT_OPTS = { edax: 14, builtin: { timeMs: 900, exactAt: 14 } };
 
   const st = {
     board: O.initialBoard(), turn: O.BLACK, history: [], moves: [],
     mode: 'black', level: 'normal', selected: -1, open: -1,
-    analysis: null, review: { you: null, ai: null }, busy: false, over: false, note: '',
+    analysis: null, review: { you: null, ai: null }, busy: false, over: false, note: '', gen: 0,
   };
   const cache = new Map();
   const key = (b, p) => b.join(',') + '|' + p;
@@ -38,14 +40,20 @@
   const colorName = (p) => (p === O.BLACK ? '黒' : '白');
   const isHuman = (p) => st.mode === 'review' || (st.mode === 'black' ? p === O.BLACK : p === O.WHITE);
 
-  function getExplain(b, p) {
-    const k = key(b, p);
-    if (!cache.has(k)) cache.set(k, E.explainAll(b, p, null, HINT_OPTS));
-    return cache.get(k);
+  /** 解析（エンジン＋解説）。同じ局面・設定はキャッシュ */
+  async function getExplain(b, p, lv) {
+    const k = key(b, p) + '|' + ENG.status + '|' + (lv.forceBuiltin ? 'b' : lv.edax);
+    if (cache.has(k)) return cache.get(k);
+    const a = await ENG.analyze(b, p, { edaxLevel: lv.edax, builtin: lv.builtin, forceBuiltin: lv.forceBuiltin });
+    const ex = E.explainAll(b, p, a);
+    ex.engine = a.engine; ex.selectivity = a.selectivity;
+    cache.set(k, ex);
+    return ex;
   }
 
   // ---------- 進行 ----------
   function newGame() {
+    st.gen++; st.busy = false;
     st.mode = $('mode').value; st.level = $('level').value;
     st.board = O.initialBoard(); st.turn = O.BLACK; st.history = []; st.moves = [];
     st.selected = -1; st.open = -1; st.review = { you: null, ai: null }; st.over = false; st.note = '';
@@ -69,6 +77,7 @@
       else st.review = { you: st.review.you, ai: rv };
     }
     st.turn = -mover; st.selected = -1; st.open = -1; st.note = '';
+    st.gen++;
     step();
   }
 
@@ -83,25 +92,28 @@
       st.moves.push('pass');
       st.turn = -st.turn;
     }
+    const gen = st.gen;
     st.busy = true;
     render();
-    setTimeout(() => {
-      if (isHuman(st.turn)) {
-        st.analysis = getExplain(st.board, st.turn);
-        st.busy = false; render();
-      } else {
-        const lv = LEVELS[st.level];
-        const ex = E.explainAll(st.board, st.turn, null, lv);
-        st.analysis = ex;
-        let pick = ex.moves[0];
-        if (lv.slack) {
-          const pool = ex.moves.filter((m) => m.diff <= lv.slack);
-          pick = pool[Math.floor(Math.random() * pool.length)];
-        }
-        st.busy = false;
-        doMove(pick.sq);
+    setTimeout(async () => {
+      const human = isHuman(st.turn);
+      const lv = human ? HINT_OPTS : LEVELS[st.level];
+      let ex;
+      try {
+        ex = await getExplain(st.board, st.turn, lv);
+      } catch (err) {
+        ex = await getExplain(st.board, st.turn, Object.assign({}, lv, { forceBuiltin: true }));
       }
-    }, 40);
+      if (gen !== st.gen) return; // 解析中に局面が変わった
+      st.analysis = ex; st.busy = false;
+      if (human) { render(); return; }
+      let pick = ex.moves[0];
+      if (lv.slack) {
+        const pool = ex.moves.filter((m) => m.diff <= lv.slack);
+        pick = pool[Math.floor(Math.random() * pool.length)];
+      }
+      doMove(pick.sq);
+    }, 30);
   }
 
   function undo() {
@@ -112,8 +124,8 @@
     }
     st.board = h.board; st.turn = h.turn; st.moves = st.moves.slice(0, h.moves); st.review = h.review;
     st.over = false; st.selected = -1; st.open = -1; st.note = '';
-    if (isHuman(st.turn)) { st.analysis = getExplain(st.board, st.turn); render(); }
-    else step(); // 最初の局面がAIの手番なら打たせる
+    st.gen++;
+    step(); // 人の手番なら解析、最初の局面がAIの手番なら打たせる
   }
 
   function loadKifu(text) {
@@ -129,7 +141,7 @@
       moves.push(t); p = -p;
     }
     st.board = b; st.turn = p; st.history = hist; st.moves = moves; st.review = { you: null, ai: null }; st.over = false;
-    st.selected = -1; st.open = -1;
+    st.selected = -1; st.open = -1; st.gen++; st.busy = false;
     const note = st.note; step(); if (note) { st.note = note; render(); }
   }
 
@@ -239,7 +251,7 @@
     if (ex.pass) { el.innerHTML = ''; return; }
     const human = isHuman(st.turn);
     $('candTitle').textContent = `${colorName(st.turn)}の候補手と解説`;
-    $('candMeta').textContent = ex.exact ? `完全読み（残り${ex.depth}マス）` : `${ex.depth}手先まで読んだ評価`;
+    $('candMeta').textContent = `${ex.engine || ''}：` + (ex.exact ? `完全読み（残り${ex.depth}マス）` : `${ex.depth}手先まで読んだ評価`);
     el.innerHTML = ex.moves.map((m) => {
       const open = st.open === m.sq;
       const first = (m.bad[0] && m.rating.key !== 'best' && m.rating.key !== 'good' ? m.bad[0] : m.good[0] || m.bad[0] || m.info[0]);
@@ -276,13 +288,17 @@
     if (rp) {
       const sq = +rp.dataset.reply, out = $('reply-' + sq);
       out.textContent = '読んでいます…';
-      setTimeout(() => {
-        const r = E.bestReply(st.board, st.turn, sq);
-        if (!r) return;
-        if (r.pass) { out.textContent = '相手は打てる場所がなくパスになります。'; return; }
-        const v = -r.score;
-        out.innerHTML = `相手の最善応手は <span class="coord">${r.name}</span>。その後の評価（自分から見て）${E.fmtScore(v, r.exact)}`;
-      }, 20);
+      (async () => {
+        const b = st.board.slice(), p = st.turn;
+        if (!O.play(b, sq, p)) return;
+        let a;
+        try { a = await ENG.analyze(b, -p, { edaxLevel: 10, builtin: { timeMs: 250, exactAt: 10 } }); }
+        catch (err) { a = await ENG.analyze(b, -p, { forceBuiltin: true, builtin: { timeMs: 250, exactAt: 10 } }); }
+        const el = $('reply-' + sq); if (!el) return;
+        if (a.pass) { el.textContent = '相手は打てる場所がなくパスになります。'; return; }
+        const r = a.moves[0];
+        el.innerHTML = `相手の最善応手は <span class="coord">${O.sqName(r.sq)}</span>。その後の評価（自分から見て）${E.fmtScore(-r.score, a.exact)}`;
+      })();
       return;
     }
     if (op) { const sq = +op.dataset.open; st.open = st.open === sq ? -1 : sq; st.selected = -1; render(); }
@@ -302,6 +318,14 @@
     } else { $('kifuInput').value = text; $('kifuInput').select(); }
   });
 
+  ENG.onStatus = (status, message) => {
+    const el = $('engine');
+    el.textContent = '読み: ' + message;
+    el.dataset.status = status;
+    cache.clear();
+    if (status !== 'loading' && isHuman(st.turn) && !st.over) { st.gen++; st.busy = false; step(); } // 新しいエンジンで解析し直す
+  };
   loadPrefs();
+  ENG.start('engine/');
   newGame();
 })();

@@ -138,6 +138,8 @@ details.glossary dt { font-weight: 700; }
 details.glossary dd { margin: 0; color: var(--fg); }
 @media (max-width: 520px) { details.glossary dl { grid-template-columns: 1fr; } details.glossary dd { margin-bottom: 6px; } }
 .thinking { color: var(--accent); font-weight: 700; }
+#engine[data-status="edax"] { color: var(--r-best); }
+#engine[data-status="loading"] { color: var(--accent); }
 @media (prefers-reduced-motion: reduce) { .disc { transition: none; } }
 </style>
 </head>
@@ -155,6 +157,7 @@ details.glossary dd { margin: 0; color: var(--fg); }
         <option value="weak">AI: 弱い</option>
         <option value="normal" selected>AI: 普通</option>
         <option value="strong">AI: 強い</option>
+        <option value="max">AI: 最強</option>
       </select>
       <button id="newgame" class="primary">新しく始める</button>
     </div>
@@ -167,6 +170,7 @@ details.glossary dd { margin: 0; color: var(--fg); }
         <div class="score" id="score"></div>
         <span class="msg" id="msg"></span>
       </div>
+      <div class="meta" id="engine" data-status="builtin">読み: 内蔵AI</div>
       <div class="controls">
         <button id="undo">1手戻す</button>
         <label class="chk"><input type="checkbox" id="hints" checked> 盤に評価を表示</label>
@@ -203,7 +207,8 @@ details.glossary dd { margin: 0; color: var(--fg); }
           <dt>X打ち・C打ち</dt><dd>隅が空いているときに隅の斜め隣（X）や隣（C）に打つこと。隅を相手に渡す原因になりやすい。</dd>
           <dt>偶数理論</dt><dd>終盤、空きマスが奇数個の領域に先に打つと、その領域の最後の1手を自分が打てることが多く有利になる。</dd>
           <dt>確定石</dt><dd>もう返されることのない石。隅から辺に沿って広がる。</dd>
-          <dt>評価値</dt><dd>AIの読みによるおおよその石差。終盤（空き14以下）は完全読みで正確な石差を表示する。</dd>
+          <dt>評価値</dt><dd>読みによる最終的な石差の予想。Edax使用時は中盤でもほぼ正確で、終盤は完全読みで正確な石差を表示する。</dd>
+          <dt>Edax</dt><dd>Richard Delorme氏による世界トップクラスのオセロエンジン（GPL-3.0）。WebAssemblyでブラウザ内で動かしている。読み込めない環境では内蔵AIを使う。</dd>
         </dl>
       </details>
     </div>
@@ -213,6 +218,7 @@ details.glossary dd { margin: 0; color: var(--fg); }
 <script src="src/othello.js"></script>
 <script src="src/ai.js"></script>
 <script src="src/explain.js"></script>
+<script src="src/engine.js"></script>
 <script src="src/app.js"></script>
 </body>
 </html>

@@ -224,27 +224,27 @@
       return {
         sq: m.sq, name: sqName(m.sq), score: m.score, diff, rating,
         features: f, reasons: rs, good, bad, info,
-        summary: summarize(sqName(m.sq), rating, diff, good, bad, analysis.exact, i === 0, analysis.moves[0]),
+        summary: summarize(sqName(m.sq), rating, diff, good, bad, analysis.exact, i === 0, analysis.moves[0], analysis.engine),
       };
     });
     return { pass: false, exact: analysis.exact, depth: analysis.depth, moves };
   }
 
   function fmtScore(v, exact) {
-    if (exact) return (v > 0 ? '+' : '') + Math.round(v) + '石';
+    if (exact || Number.isInteger(v)) return (v > 0 ? '+' : '') + Math.round(v) + (exact ? '石' : '');
     return (v > 0 ? '+' : '') + v.toFixed(1);
   }
 
-  function summarize(name, rating, diff, good, bad, exact, isBest, bestMove) {
+  function summarize(name, rating, diff, good, bad, exact, isBest, bestMove, engine) {
     const topGood = good.slice(0, 2).map((r) => r.theory);
     const topBad = bad.slice(0, 2).map((r) => r.theory);
     let s = `${name}は【${rating.label}】。`;
     if (isBest) {
-      s += exact ? `完全読みで最善の手。` : `AIの読みで最も評価が高い手。`;
+      s += exact ? `完全読みで最善の手。` : `${engine || 'AI'}の読みで最も評価が高い手。`;
       if (topGood.length) s += `主な理由：${uniq(topGood).join('・')}。`;
       if (bad.length && bad[0].weight >= 4) s += `（${bad[0].theory}の面では欠点もあるが、読んだ結果これが一番良い）`;
     } else {
-      const lose = exact ? `${Math.round(diff)}石` : `評価値${diff.toFixed(1)}`;
+      const lose = exact ? `${Math.round(diff)}石` : Number.isInteger(diff) ? `約${diff}石` : `評価値${diff.toFixed(1)}`;
       s += `最善手${sqName(bestMove.sq)}より${lose}損。`;
       if (topBad.length) s += `主な問題：${uniq(topBad).join('・')}。`;
       else if (topGood.length) s += `理論上は悪くない（${uniq(topGood).join('・')}）が、先を読むと最善手に及ばない。`;
