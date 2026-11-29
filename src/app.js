@@ -25,14 +25,14 @@
       const s = JSON.parse(localStorage.getItem('othello-coach-prefs') || '{}');
       if (s.mode) $('mode').value = s.mode;
       if (s.level) $('level').value = s.level;
-      if (typeof s.hints === 'boolean') $('hints').checked = s.hints;
+      if (s.hintMode) $('hintMode').value = s.hintMode;
       if (typeof s.confirm === 'boolean') $('confirm').checked = s.confirm;
     } catch (e) { /* 保存できない環境では既定値 */ }
   }
   function savePrefs() {
     try {
       localStorage.setItem('othello-coach-prefs', JSON.stringify({
-        mode: $('mode').value, level: $('level').value, hints: $('hints').checked, confirm: $('confirm').checked,
+        mode: $('mode').value, level: $('level').value, hintMode: $('hintMode').value, confirm: $('confirm').checked,
       }));
     } catch (e) { /* noop */ }
   }
@@ -174,7 +174,9 @@
         let inner = '';
         if (v) inner = `<div class="disc ${v === O.BLACK ? 'b' : 'w'}"></div>`;
         else if (m && human) {
-          inner = $('hints').checked ? `<span class="hint ${m.rating.key}">${m.rating.label}</span>` : '<span class="ghost"></span>';
+          const mode = $('hintMode').value;
+          inner = mode === 'score' ? `<span class="hint ${m.rating.key}">${signed(m.score)}</span>`
+            : mode === 'label' ? `<span class="hint ${m.rating.key}">${m.rating.label}</span>` : '<span class="ghost"></span>';
         }
         const label = O.sqName(sq) + (v ? (v === O.BLACK ? ' 黒' : ' 白') : m && human ? ' 打てる' : '');
         parts.push(`<button class="${cls.join(' ')}" data-sq="${sq}" aria-label="${label}" ${m && human ? '' : 'tabindex="-1"'}>${inner}</button>`);
@@ -196,6 +198,12 @@
       msg = isHuman(st.turn) ? '<span class="thinking">解析中…</span>' : '<span class="thinking">AIが考えています…</span>';
     } else {
       msg = `${colorName(st.turn)}の番` + (st.mode !== 'review' ? (isHuman(st.turn) ? '（あなた）' : '（AI）') : '');
+    }
+    const ex = st.analysis && !st.analysis.pass && !st.busy ? st.analysis : null;
+    if (ex && !st.over) {
+      const v = ex.moves[0].score * st.turn; // 黒から見た値
+      const who = Math.round(v) === 0 ? '互角' : (v > 0 ? '黒' : '白') + 'が' + Math.abs(Math.round(v)) + '石有利';
+      msg += ` ／ 形勢 <b class="evalnum">${signed(v)}</b>（黒から見て・${who}${ex.exact ? '・確定' : ''}）`;
     }
     $('msg').innerHTML = msg + (st.note ? ` ／ ${esc(st.note)}` : '');
   }
@@ -228,7 +236,7 @@
   function reviewHtml(rv) {
     const m = rv.move, who = rv.who === 'you' ? 'あなたの手' : 'AIの手';
     let html = `<div class="panel-head"><h2>${who}（${colorName(rv.color)}）<span class="coord">${m.name}</span> の講評</h2>` +
-      `<span class="badge ${m.rating.key}">${m.rating.label}</span></div>` +
+      `<span class="evalbox"><b class="evalnum">${signed(m.score)}</b><span class="badge ${m.rating.key}">${m.rating.label}</span></span></div>` +
       `<p class="summary">${esc(m.summary)}</p>` + reasonsHtml(m, 5);
     if (rv.best && rv.best.sq !== m.sq) {
       const b = rv.best;
@@ -257,9 +265,9 @@
       const first = (m.bad[0] && m.rating.key !== 'best' && m.rating.key !== 'good' ? m.bad[0] : m.good[0] || m.bad[0] || m.info[0]);
       return `<div class="cand ${open ? 'open' : ''}">` +
         `<button class="cand-head" data-open="${m.sq}" aria-expanded="${open}">` +
-        `<span class="coord">${m.name}</span><span class="badge ${m.rating.key}">${m.rating.label}</span>` +
+        `<span class="coord">${m.name}</span><b class="evalnum">${signed(m.score)}</b>` +
         `<span class="line1">${first ? esc(first.theory + '：' + first.text) : ''}</span>` +
-        `<span class="sc">${scoreText(m, ex.exact)}</span></button>` +
+        `<span class="badge ${m.rating.key}">${m.rating.label}</span></button>` +
         (open ? `<div class="cand-body"><p class="summary">${esc(m.summary)}</p>${reasonsHtml(m)}` +
           `<div class="cand-actions">` +
           (human ? `<button class="primary" data-play="${m.sq}">${m.name} に打つ</button>` : '') +
@@ -267,6 +275,9 @@
         `</div>`;
     }).join('');
   }
+
+  /** 盤・一覧用の評価値表記（整数・符号付き） */
+  function signed(v) { const r = Math.round(v); return (r > 0 ? '+' : r < 0 ? '−' : '±') + Math.abs(r); }
 
   function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 
@@ -306,7 +317,7 @@
   $('newgame').addEventListener('click', () => { savePrefs(); newGame(); });
   $('mode').addEventListener('change', () => { savePrefs(); newGame(); });
   $('level').addEventListener('change', () => { savePrefs(); st.level = $('level').value; });
-  $('hints').addEventListener('change', () => { savePrefs(); render(); });
+  $('hintMode').addEventListener('change', () => { savePrefs(); render(); });
   $('confirm').addEventListener('change', () => { savePrefs(); st.selected = -1; render(); });
   $('undo').addEventListener('click', undo);
   $('loadKifu').addEventListener('click', () => loadKifu($('kifuInput').value));
