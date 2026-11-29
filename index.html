@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>オセロ解説AI</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700&family=Dela+Gothic+One&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+/* Layout: 盤を主役にした2カラム（狭い画面では縦積み）。右に「講評」と「候補手の解説」 */
+:root {
+  --bg: #eef1ec;
+  --surface: #ffffff;
+  --surface-2: #f5f7f3;
+  --fg: #1c231e;
+  --muted: #5c6a60;
+  --line: #d5ddd4;
+  --felt: #1e6a47;
+  --felt-dark: #154d33;
+  --felt-line: #0f3a26;
+  --disc-black: #151816;
+  --disc-white: #f4f4ef;
+  --accent: #b8862b;
+  --r-best: #0f8a5f;
+  --r-good: #2c6fb7;
+  --r-ok: #6b7770;
+  --r-dubious: #c07a12;
+  --r-bad: #c2362f;
+  --font-body: "Zen Kaku Gothic New", "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif;
+  --font-display: "Dela Gothic One", "Zen Kaku Gothic New", "Hiragino Sans", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121714; --surface: #1a211c; --surface-2: #202923; --fg: #e5ebe6; --muted: #9aa89e; --line: #2f3a33;
+    --felt: #1b5f40; --felt-dark: #134530; --felt-line: #0a2a1b; --accent: #d8a64a;
+    --r-best: #2fbf86; --r-good: #5a9be0; --r-ok: #8f9b94; --r-dubious: #e0a13a; --r-bad: #e3605a;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #121714; --surface: #1a211c; --surface-2: #202923; --fg: #e5ebe6; --muted: #9aa89e; --line: #2f3a33;
+  --felt: #1b5f40; --felt-dark: #134530; --felt-line: #0a2a1b; --accent: #d8a64a;
+  --r-best: #2fbf86; --r-good: #5a9be0; --r-ok: #8f9b94; --r-dubious: #e0a13a; --r-bad: #e3605a;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.65;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 16px 40px;
+}
+.wrap { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+header.top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+h1 { font-family: var(--font-display); font-weight: 400; font-size: 1.6rem; margin: 0; letter-spacing: .02em; text-wrap: balance; }
+h1 small { font-family: var(--font-body); font-size: .85rem; color: var(--muted); margin-left: .5em; letter-spacing: 0; white-space: nowrap; }
+@media (max-width: 520px) { h1 small { display: block; margin-left: 0; } }
+h2 { font-size: 1rem; margin: 0; font-weight: 700; }
+.main { display: grid; grid-template-columns: minmax(0, 520px) minmax(0, 1fr); gap: 20px; align-items: start; }
+@media (max-width: 860px) { .main { grid-template-columns: minmax(0, 1fr); } }
+.col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+
+/* 盤 */
+.board-frame { background: var(--felt-dark); border-radius: 10px; padding: 8px 8px 8px 8px; width: 100%; max-width: 520px; }
+.board-grid { display: grid; grid-template-columns: 18px repeat(8, 1fr); grid-template-rows: 18px repeat(8, 1fr); gap: 0; }
+.lbl { color: #cfe3d6; font-family: var(--font-mono); font-size: 11px; display: grid; place-items: center; opacity: .8; }
+.cell {
+  position: relative; aspect-ratio: 1; background: var(--felt); border: 1px solid var(--felt-line);
+  display: grid; place-items: center; cursor: default; padding: 0;
+  font: inherit; color: inherit;
+}
+.cell.legal { cursor: pointer; }
+.cell.legal:hover { background: #237a52; }
+.cell:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; z-index: 2; }
+.cell.dot::after { content: ""; position: absolute; width: 9px; height: 9px; border-radius: 50%; background: var(--felt-line); top: -5px; left: -5px; z-index: 1; }
+.disc { width: 82%; height: 82%; border-radius: 50%; transition: background .25s ease; }
+.disc.b { background: radial-gradient(circle at 35% 30%, #4a514c, var(--disc-black) 60%); box-shadow: 0 2px 2px rgba(0,0,0,.35); }
+.disc.w { background: radial-gradient(circle at 35% 30%, #ffffff, var(--disc-white) 55%, #cfcfc6); box-shadow: 0 2px 2px rgba(0,0,0,.35); }
+.cell.last .disc { box-shadow: 0 0 0 3px var(--accent); }
+.cell.willflip .disc { outline: 2px dashed var(--accent); outline-offset: 2px; }
+.hint { font-size: clamp(9px, 2.4vw, 12px); font-weight: 700; color: #fff; border-radius: 999px; padding: 0 5px; line-height: 1.5; white-space: nowrap; }
+.hint.best { background: var(--r-best); } .hint.good { background: var(--r-good); } .hint.ok { background: var(--r-ok); }
+.hint.dubious { background: var(--r-dubious); } .hint.bad { background: var(--r-bad); }
+.ghost { width: 22%; height: 22%; border-radius: 50%; background: rgba(255,255,255,.35); }
+.cell.selected { box-shadow: inset 0 0 0 3px var(--accent); }
+
+.status { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.score { display: flex; gap: 10px; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 1.05rem; }
+.score span { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); }
+.score span.turn { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.mini { width: 14px; height: 14px; border-radius: 50%; display: inline-block; border: 1px solid var(--muted); }
+.mini.b { background: var(--disc-black); } .mini.w { background: var(--disc-white); }
+.msg { color: var(--muted); font-size: .92rem; }
+
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+select, button, input[type="text"] {
+  font: inherit; font-size: .9rem; color: var(--fg); background: var(--surface); border: 1px solid var(--line);
+  border-radius: 8px; padding: 6px 10px;
+}
+button { cursor: pointer; }
+button:hover { border-color: var(--muted); }
+button.primary { background: var(--felt); color: #fff; border-color: var(--felt); }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+label.chk { display: inline-flex; gap: 6px; align-items: center; font-size: .9rem; cursor: pointer; }
+
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.panel-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.meta { color: var(--muted); font-size: .82rem; }
+.badge { display: inline-block; font-size: .78rem; font-weight: 700; color: #fff; border-radius: 4px; padding: 1px 7px; letter-spacing: .04em; }
+.badge.best { background: var(--r-best); } .badge.good { background: var(--r-good); } .badge.ok { background: var(--r-ok); }
+.badge.dubious { background: var(--r-dubious); } .badge.bad { background: var(--r-bad); }
+.coord { font-family: var(--font-mono); font-weight: 500; }
+.summary { margin: 0; }
+ul.reasons { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+ul.reasons li { display: grid; grid-template-columns: 14px auto 1fr; gap: 8px; align-items: baseline; font-size: .92rem; }
+ul.reasons li .mark { font-weight: 700; }
+ul.reasons li.good .mark { color: var(--r-best); } ul.reasons li.bad .mark { color: var(--r-bad); } ul.reasons li.info .mark { color: var(--muted); }
+.theory { font-size: .74rem; border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; color: var(--muted); white-space: nowrap; background: var(--surface-2); }
+.cands { display: flex; flex-direction: column; gap: 6px; }
+.cand { border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); overflow: hidden; }
+.cand > button.cand-head {
+  width: 100%; display: grid; grid-template-columns: 40px 64px 1fr auto; gap: 8px; align-items: center; text-align: left;
+  border: 0; border-radius: 0; background: transparent; padding: 8px 10px;
+}
+.cand.open { border-color: var(--accent); }
+.cand .sc { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: .85rem; color: var(--muted); }
+.cand .line1 { font-size: .88rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cand-body { padding: 4px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
+.cand-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.reply { font-size: .88rem; color: var(--muted); }
+.reviews { display: flex; flex-direction: column; gap: 14px; }
+.review { border-left: 4px solid var(--accent); }
+.kifu { font-family: var(--font-mono); font-size: .85rem; word-break: break-all; color: var(--muted); }
+details.glossary summary { cursor: pointer; font-weight: 700; }
+details.glossary dl { margin: 10px 0 0; display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; font-size: .9rem; }
+details.glossary dt { font-weight: 700; }
+details.glossary dd { margin: 0; color: var(--fg); }
+@media (max-width: 520px) { details.glossary dl { grid-template-columns: 1fr; } details.glossary dd { margin-bottom: 6px; } }
+.thinking { color: var(--accent); font-weight: 700; }
+@media (prefers-reduced-motion: reduce) { .disc { transition: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>オセロ解説AI<small>手数・開放度・中央志向で一手ずつ講評</small></h1>
+    <div class="controls">
+      <select id="mode" aria-label="対局モード">
+        <option value="black">あなたが黒（先手）vs AI</option>
+        <option value="white">あなたが白（後手）vs AI</option>
+        <option value="review">検討モード（両方自分で打つ）</option>
+      </select>
+      <select id="level" aria-label="AIの強さ">
+        <option value="weak">AI: 弱い</option>
+        <option value="normal" selected>AI: 普通</option>
+        <option value="strong">AI: 強い</option>
+      </select>
+      <button id="newgame" class="primary">新しく始める</button>
+    </div>
+  </header>
+
+  <div class="main">
+    <div class="col">
+      <div class="board-frame"><div class="board-grid" id="board" role="grid" aria-label="オセロ盤"></div></div>
+      <div class="status">
+        <div class="score" id="score"></div>
+        <span class="msg" id="msg"></span>
+      </div>
+      <div class="controls">
+        <button id="undo">1手戻す</button>
+        <label class="chk"><input type="checkbox" id="hints" checked> 盤に評価を表示</label>
+        <label class="chk"><input type="checkbox" id="confirm"> 解説を読んでから打つ</label>
+      </div>
+    </div>
+
+    <div class="col">
+      <div class="reviews" id="reviewPanel" hidden></div>
+      <div class="panel">
+        <div class="panel-head">
+          <h2 id="candTitle">候補手と解説</h2>
+          <span class="meta" id="candMeta"></span>
+        </div>
+        <div class="cands" id="cands"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>棋譜</h2><span class="meta">例: f5d6c3d3c4 を入力して読み込み</span></div>
+        <div class="kifu" id="kifu">—</div>
+        <div class="controls">
+          <input type="text" id="kifuInput" placeholder="f5d6c3d3c4f4…" style="flex:1;min-width:0" aria-label="棋譜を入力">
+          <button id="loadKifu">読み込む</button>
+          <button id="copyKifu">コピー</button>
+        </div>
+      </div>
+      <details class="panel glossary">
+        <summary>用語と考え方</summary>
+        <dl>
+          <dt>手数理論</dt><dd>打てる場所（手数）が多い方が有利。自分の手数を保ち、相手の手数を減らす手を選ぶ。相手の手が尽きると悪い所（X・Cなど）に打たざるを得なくなる。</dd>
+          <dt>開放度理論</dt><dd>返す石に接している空きマスの数を「開放度」と呼ぶ。開放度が低いほど相手に新しい打ち場所を与えない良い手。</dd>
+          <dt>中割り</dt><dd>開放度0、つまり内側の石だけを返す手。中央志向の理想形。</dd>
+          <dt>中央志向</dt><dd>自分の石を盤の内側にまとめ、外側（空きマスに接する所）に石を出さない考え方。外側に並んだ自分の石は「壁」になり、相手に打ち場所を与える。</dd>
+          <dt>壁</dt><dd>空きマスに面して並んだ自分の石の列。壁が多いと自分は打てる場所が減り、相手は増える。</dd>
+          <dt>X打ち・C打ち</dt><dd>隅が空いているときに隅の斜め隣（X）や隣（C）に打つこと。隅を相手に渡す原因になりやすい。</dd>
+          <dt>偶数理論</dt><dd>終盤、空きマスが奇数個の領域に先に打つと、その領域の最後の1手を自分が打てることが多く有利になる。</dd>
+          <dt>確定石</dt><dd>もう返されることのない石。隅から辺に沿って広がる。</dd>
+          <dt>評価値</dt><dd>AIの読みによるおおよその石差。終盤（空き14以下）は完全読みで正確な石差を表示する。</dd>
+        </dl>
+      </details>
+    </div>
+  </div>
+</div>
+
+<script src="src/othello.js"></script>
+<script src="src/ai.js"></script>
+<script src="src/explain.js"></script>
+<script src="src/app.js"></script>
+</body>
+</html>
