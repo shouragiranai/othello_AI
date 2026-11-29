@@ -40,6 +40,12 @@
 - 公開している関数は `engine/edax_wasm.c` の `ew_init` / `ew_analyze`（全合法手の評価値・深さを返す）。
 - AIの強さ: 弱い＝内蔵AI、普通＝Edaxレベル4、強い＝レベル10、最強＝レベル16。候補手の解説はレベル14。
 
+## 定石ブック
+
+- Edax形式のブック（`book.dat`）を `python3 tools/convert_book.py book.dat engine/book.bin && gzip -9 engine/book.bin` で変換して `engine/book.bin.gz` に置くと、序盤はブックの評価値を使う（ブックにある手は盤上の数字に金色の枠、一覧に「定石」）。
+- 変換後は「局面のハッシュ＋評価値」だけの約14MB（gzipで約13MB）。Edax本体の `book_get_moves` と評価値が一致することを確認済み（ブック外の「leaf」手はEdaxの読みで評価）。
+- ブックは第三者のデータなのでリポジトリには含めない（`.gitignore` 済み）。無ければブックなしで動く。
+
 ## ライセンス
 
 Edax が GPL-3.0 のため、このアプリ全体も GPL-3.0（`LICENSE`）。

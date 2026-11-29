@@ -2,7 +2,7 @@
    analyze() はどちらでも OthelloExplain.explainAll に渡せる形 {moves:[{sq,score}], depth, exact, engine} を返す。 */
 (function (root) {
   'use strict';
-  const O = root.Othello, AI = root.OthelloAI;
+  const O = root.Othello, AI = root.OthelloAI, Book = root.OthelloBook;
   const SELECTIVITY = [73, 87, 95, 98, 99, 100];
 
   const Engine = {
@@ -10,6 +10,42 @@
     message: '内蔵AI',
     onStatus: null,
     _worker: null, _seq: 0, _pending: new Map(),
+    book: 'none',           // 'loading' | 'ready' | 'none'
+    onBook: null,
+
+    /** 定石ブック(book.bin)を読み込む。book.bin.gz か、それを base64 で分割した book.bin.gz.b64.0.txt, .1.txt, … */
+    async loadBook(base) {
+      if (!Book) return;
+      this.book = 'loading'; if (this.onBook) this.onBook();
+      try {
+        const url = (f) => new URL(base + f, document.baseURI).href;
+        let gz = null;
+        const r = await fetch(url('book.bin.gz')).catch(() => null);
+        if (r && r.ok) gz = new Uint8Array(await r.arrayBuffer());
+        else {
+          const parts = [];
+          for (let i = 0; i < 20; i++) {
+            const rp = await fetch(url(`book.bin.gz.b64.${i}.txt`)).catch(() => null);
+            if (!rp || !rp.ok) break;
+            parts.push((await rp.text()).replace(/\s+/g, ''));
+          }
+          if (!parts.length) throw new Error('ブックがありません');
+          const bin = atob(parts.join(''));
+          gz = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) gz[i] = bin.charCodeAt(i);
+        }
+        let bytes = gz;
+        if (gz[0] === 0x1f && gz[1] === 0x8b) {
+          const ds = new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'));
+          bytes = new Uint8Array(await new Response(ds).arrayBuffer());
+        }
+        Book.load(bytes);
+        this.book = 'ready';
+      } catch (e) {
+        this.book = 'none';
+      }
+      if (this.onBook) this.onBook();
+    },
 
     /** Edaxの読み込みを開始する。base: edax.js / edax.wasm / eval.dat.gz の置き場所 */
     start(base) {
@@ -61,6 +97,19 @@
      */
     async analyze(board, p, opts) {
       opts = opts || {};
+      const a = await this._analyzeSearch(board, p, opts);
+      if (a.pass || opts.forceBuiltin || opts.noBook || this.book !== 'ready') return a;
+      // 定石ブックにある手は、ブックの評価値（深い読み）で置き換える
+      const bm = Book.moveScores(board, p);
+      if (!bm.size) return a;
+      for (const m of a.moves) if (bm.has(m.sq)) { m.score = bm.get(m.sq); m.book = true; }
+      a.moves.sort((x, y) => y.score - x.score || (y.book ? 1 : 0) - (x.book ? 1 : 0));
+      a.bookCount = bm.size;
+      a.engine = bm.size === a.moves.length ? '定石ブック' : '定石ブック＋' + a.engine;
+      return a;
+    },
+
+    async _analyzeSearch(board, p, opts) {
       await this.whenSettled();
       if (this.status === 'edax' && !opts.forceBuiltin) {
         try {

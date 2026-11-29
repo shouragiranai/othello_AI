@@ -113,6 +113,9 @@ label.chk { display: inline-flex; gap: 6px; align-items: center; font-size: .9re
 .coord { font-family: var(--font-mono); font-weight: 500; }
 .evalnum { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 1.05rem; text-align: right; }
 .evalbox { display: inline-flex; gap: 8px; align-items: center; }
+.tags { display: inline-flex; gap: 4px; align-items: center; }
+.booktag { font-size: .72rem; border: 1px solid var(--accent); color: var(--accent); border-radius: 4px; padding: 0 5px; white-space: nowrap; }
+.hint.book { box-shadow: 0 0 0 2px var(--accent); }
 .summary { margin: 0; }
 ul.reasons { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 ul.reasons li { display: grid; grid-template-columns: 14px auto 1fr; gap: 8px; align-items: baseline; font-size: .92rem; }
@@ -214,6 +217,7 @@ details.glossary dd { margin: 0; color: var(--fg); }
           <dt>偶数理論</dt><dd>終盤、空きマスが奇数個の領域に先に打つと、その領域の最後の1手を自分が打てることが多く有利になる。</dd>
           <dt>確定石</dt><dd>もう返されることのない石。隅から辺に沿って広がる。</dd>
           <dt>評価値</dt><dd>その手を打った場合の最終的な石差の予想（手番側から見て。＋なら勝ち、−なら負けの見込み）。最善手との差で「最善・好手・普通・疑問手・悪手」を付けている。Edax使用時は中盤でもほぼ正確で、終盤は完全読みで正確な石差を表示する。</dd>
+          <dt>定石ブック</dt><dd>序盤の局面とその評価値を集めたデータ（Edax形式、約207万局面）。ブックに載っている手は盤上の数字に金色の枠を付け、一覧に「定石」と表示する。評価値はブックの値を使う。</dd>
           <dt>Edax</dt><dd>Richard Delorme氏による世界トップクラスのオセロエンジン（GPL-3.0）。WebAssemblyでブラウザ内で動かしている。読み込めない環境では内蔵AIを使う。</dd>
         </dl>
       </details>
@@ -224,6 +228,7 @@ details.glossary dd { margin: 0; color: var(--fg); }
 <script src="src/othello.js"></script>
 <script src="src/ai.js"></script>
 <script src="src/explain.js"></script>
+<script src="src/book.js"></script>
 <script src="src/engine.js"></script>
 <script src="src/app.js"></script>
 </body>

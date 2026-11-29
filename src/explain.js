@@ -218,11 +218,12 @@
       const diff = best - m.score;
       const rating = i === 0 ? RATINGS[0] : rate(diff);
       const rs = reasons(f, ctx);
+      if (m.book) rs.unshift({ tone: 'info', weight: 2, theory: '定石', text: '定石ブックに載っている手。評価値はブックの深い読み（Edaxレベル32）による。' });
       const good = rs.filter((r) => r.tone === 'good').sort((a, b) => b.weight - a.weight);
       const bad = rs.filter((r) => r.tone === 'bad').sort((a, b) => b.weight - a.weight);
       const info = rs.filter((r) => r.tone === 'info');
       return {
-        sq: m.sq, name: sqName(m.sq), score: m.score, diff, rating,
+        sq: m.sq, name: sqName(m.sq), score: m.score, diff, rating, book: !!m.book,
         features: f, reasons: rs, good, bad, info,
         summary: summarize(sqName(m.sq), rating, diff, good, bad, analysis.exact, i === 0, analysis.moves[0], analysis.engine),
       };
@@ -240,9 +241,9 @@
     const topBad = bad.slice(0, 2).map((r) => r.theory);
     let s = `${name}は【${rating.label}】。`;
     if (isBest) {
-      s += exact ? `完全読みで最善の手。` : `${engine || 'AI'}の読みで最も評価が高い手。`;
+      s += exact ? `完全読みで最善の手。` : bestMove.book ? `定石ブックで最も評価が高い手。` : `${engine || 'AI'}の読みで最も評価が高い手。`;
       if (topGood.length) s += `主な理由：${uniq(topGood).join('・')}。`;
-      if (bad.length && bad[0].weight >= 4) s += `（${bad[0].theory}の面では欠点もあるが、読んだ結果これが一番良い）`;
+      if (bad.length && bad[0].weight >= 4) s += bestMove.book ? `（${bad[0].theory}の面では欠点もあるが、定石ブックの評価ではこれが一番良い）` : `（${bad[0].theory}の面では欠点もあるが、読んだ結果これが一番良い）`;
     } else {
       const lose = exact ? `${Math.round(diff)}石` : Number.isInteger(diff) ? `約${diff}石` : `評価値${diff.toFixed(1)}`;
       s += `最善手${sqName(bestMove.sq)}より${lose}損。`;

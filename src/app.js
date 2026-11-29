@@ -42,11 +42,11 @@
 
   /** 解析（エンジン＋解説）。同じ局面・設定はキャッシュ */
   async function getExplain(b, p, lv) {
-    const k = key(b, p) + '|' + ENG.status + '|' + (lv.forceBuiltin ? 'b' : lv.edax);
+    const k = key(b, p) + '|' + ENG.status + '|' + ENG.book + '|' + (lv.forceBuiltin ? 'b' : lv.edax);
     if (cache.has(k)) return cache.get(k);
     const a = await ENG.analyze(b, p, { edaxLevel: lv.edax, builtin: lv.builtin, forceBuiltin: lv.forceBuiltin });
     const ex = E.explainAll(b, p, a);
-    ex.engine = a.engine; ex.selectivity = a.selectivity;
+    ex.engine = a.engine; ex.selectivity = a.selectivity; ex.bookCount = a.bookCount || 0;
     cache.set(k, ex);
     return ex;
   }
@@ -175,7 +175,7 @@
         if (v) inner = `<div class="disc ${v === O.BLACK ? 'b' : 'w'}"></div>`;
         else if (m && human) {
           const mode = $('hintMode').value;
-          inner = mode === 'score' ? `<span class="hint ${m.rating.key}">${signed(m.score)}</span>`
+          inner = mode === 'score' ? `<span class="hint ${m.rating.key}${m.book ? ' book' : ''}">${signed(m.score)}</span>`
             : mode === 'label' ? `<span class="hint ${m.rating.key}">${m.rating.label}</span>` : '<span class="ghost"></span>';
         }
         const label = O.sqName(sq) + (v ? (v === O.BLACK ? ' 黒' : ' 白') : m && human ? ' 打てる' : '');
@@ -259,7 +259,9 @@
     if (ex.pass) { el.innerHTML = ''; return; }
     const human = isHuman(st.turn);
     $('candTitle').textContent = `${colorName(st.turn)}の候補手と解説`;
-    $('candMeta').textContent = `${ex.engine || ''}：` + (ex.exact ? `完全読み（残り${ex.depth}マス）` : `${ex.depth}手先まで読んだ評価`);
+    $('candMeta').textContent = ex.engine === '定石ブック' ? '定石ブックの評価値'
+      : `${ex.engine || ''}：` + (ex.bookCount ? `ブック${ex.bookCount}手／他は` : '') +
+        (ex.exact ? `完全読み（残り${ex.depth}マス）` : `${ex.depth}手先まで読んだ評価`);
     el.innerHTML = ex.moves.map((m) => {
       const open = st.open === m.sq;
       const first = (m.bad[0] && m.rating.key !== 'best' && m.rating.key !== 'good' ? m.bad[0] : m.good[0] || m.bad[0] || m.info[0]);
@@ -267,7 +269,7 @@
         `<button class="cand-head" data-open="${m.sq}" aria-expanded="${open}">` +
         `<span class="coord">${m.name}</span><b class="evalnum">${signed(m.score)}</b>` +
         `<span class="line1">${first ? esc(first.theory + '：' + first.text) : ''}</span>` +
-        `<span class="badge ${m.rating.key}">${m.rating.label}</span></button>` +
+        `<span class="tags">${m.book ? '<span class="booktag">定石</span>' : ''}<span class="badge ${m.rating.key}">${m.rating.label}</span></span></button>` +
         (open ? `<div class="cand-body"><p class="summary">${esc(m.summary)}</p>${reasonsHtml(m)}` +
           `<div class="cand-actions">` +
           (human ? `<button class="primary" data-play="${m.sq}">${m.name} に打つ</button>` : '') +
@@ -329,14 +331,24 @@
     } else { $('kifuInput').value = text; $('kifuInput').select(); }
   });
 
+  function engineLine() {
+    const bk = ENG.book === 'ready' ? `＋定石ブック（${Math.round(window.OthelloBook.n / 10000)}万局面）` : ENG.book === 'loading' ? '（定石ブック読み込み中…）' : '';
+    return '読み: ' + ENG.message + bk;
+  }
+  ENG.onBook = () => {
+    $('engine').textContent = engineLine();
+    cache.clear();
+    if (ENG.book === 'ready' && isHuman(st.turn) && !st.over && !st.busy) { st.gen++; step(); }
+  };
   ENG.onStatus = (status, message) => {
     const el = $('engine');
-    el.textContent = '読み: ' + message;
+    el.textContent = engineLine();
     el.dataset.status = status;
     cache.clear();
     if (status !== 'loading' && isHuman(st.turn) && !st.over) { st.gen++; st.busy = false; step(); } // 新しいエンジンで解析し直す
   };
   loadPrefs();
   ENG.start('engine/');
+  ENG.loadBook('engine/');
   newGame();
 })();
