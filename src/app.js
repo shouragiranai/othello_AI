@@ -15,7 +15,7 @@
   const st = {
     board: O.initialBoard(), turn: O.BLACK, history: [], moves: [],
     mode: 'black', level: 'normal', selected: -1, open: -1,
-    analysis: null, review: { you: null, ai: null }, busy: false, over: false, note: '', gen: 0,
+    analysis: null, review: { you: null, ai: null }, busy: false, over: false, note: '', gen: 0, evals: [], kifuId: 0,
   };
   const cache = new Map();
   const key = (b, p) => b.join(',') + '|' + p;
@@ -57,6 +57,7 @@
     st.mode = $('mode').value; st.level = $('level').value;
     st.board = O.initialBoard(); st.turn = O.BLACK; st.history = []; st.moves = [];
     st.selected = -1; st.open = -1; st.review = { you: null, ai: null }; st.over = false; st.note = '';
+    st.evals = []; st.kifuId++;
     step();
   }
 
@@ -66,8 +67,11 @@
     const human = isHuman(st.turn);
     st.history.push({ board: st.board.slice(), turn: st.turn, moves: st.moves.length, review: st.review });
     const mover = st.turn;
+    const before = st.board.slice();
     if (!O.play(st.board, sq, mover)) { st.history.pop(); return; }
     st.moves.push(O.sqName(sq));
+    const pm = ex ? ex.moves.find((m) => m.sq === sq) : null;
+    st.evals.push({ board: before, turn: mover, sq, val: pm ? pm.score * mover : null, rating: pm ? pm.rating : null, diff: pm ? pm.diff : 0 });
     if (ex) {
       const mv = ex.moves.find((m) => m.sq === sq);
       const rv = { who: human ? 'you' : 'ai', color: mover, move: mv, best: ex.moves[0], exact: ex.exact };
@@ -89,7 +93,7 @@
         st.over = true; render(); return;
       }
       st.note = `${colorName(st.turn)}は打てる場所がないのでパス。`;
-      st.moves.push('pass');
+      st.moves.push('pass'); st.evals.push({ pass: true });
       st.turn = -st.turn;
     }
     const gen = st.gen;
@@ -123,6 +127,7 @@
       while (h && !isHuman(h.turn) && st.history.length) h = st.history.pop();
     }
     st.board = h.board; st.turn = h.turn; st.moves = st.moves.slice(0, h.moves); st.review = h.review;
+    st.evals = st.evals.slice(0, h.moves);
     st.over = false; st.selected = -1; st.open = -1; st.note = '';
     st.gen++;
     step(); // 人の手番なら解析、最初の局面がAIの手番なら打たせる
@@ -132,22 +137,57 @@
     const tokens = (text.toLowerCase().match(/[a-h][1-8]/g) || []);
     if (!tokens.length) { st.note = '棋譜を読み取れませんでした。f5d6c3 のように入力してください。'; render(); return; }
     $('mode').value = 'review'; st.mode = 'review';
-    let b = O.initialBoard(), p = O.BLACK; const hist = [], moves = [];
+    let b = O.initialBoard(), p = O.BLACK; const hist = [], moves = [], evals = [];
     for (const t of tokens) {
-      if (!O.legalMoves(b, p).length) { p = -p; moves.push('pass'); }
+      if (!O.legalMoves(b, p).length) { p = -p; moves.push('pass'); evals.push({ pass: true }); }
       const sq = O.parseSq(t);
       hist.push({ board: b.slice(), turn: p, moves: moves.length, review: { you: null, ai: null } });
+      const before = b.slice();
       if (!O.play(b, sq, p)) { st.note = `${moves.length + 1}手目 ${t} は打てない手です。そこまで読み込みました。`; hist.pop(); break; }
-      moves.push(t); p = -p;
+      moves.push(t); evals.push({ board: before, turn: p, sq, val: null, rating: null, diff: 0 }); p = -p;
     }
     st.board = b; st.turn = p; st.history = hist; st.moves = moves; st.review = { you: null, ai: null }; st.over = false;
+    st.evals = evals; st.kifuId++;
+    fillEvals(st.kifuId);
     st.selected = -1; st.open = -1; st.gen++; st.busy = false;
     const note = st.note; step(); if (note) { st.note = note; render(); }
   }
 
+  /** 棋譜を読み込んだとき、各手の評価値を裏で順に計算してグラフを埋める */
+  async function fillEvals(id) {
+    await ENG.whenSettled();
+    for (let i = 0; i < st.evals.length; i++) {
+      if (id !== st.kifuId) return;
+      const e = st.evals[i];
+      if (!e || e.pass || e.val != null) continue;
+      let ex;
+      try { ex = await getExplain(e.board, e.turn, { edax: 10, builtin: { timeMs: 150, exactAt: 12 } }); } catch (err) { continue; }
+      if (id !== st.kifuId || st.evals[i] !== e) return;
+      const pm = ex.moves.find((m) => m.sq === e.sq);
+      if (pm) { e.val = pm.score * e.turn; e.rating = pm.rating; e.diff = pm.diff; }
+      renderChart();
+    }
+  }
+
+  function chartPoints() {
+    let ply = 0;
+    return st.evals.map((e, i) => {
+      if (e.pass) return { pass: true };
+      ply++;
+      return { ply, name: st.moves[i], color: e.turn, val: e.val, rating: e.rating, diff: e.diff };
+    });
+  }
+  function renderChart() {
+    const pts = chartPoints();
+    window.OthelloChart.render($('chart'), pts);
+    if ($('chartTableBox').open) window.OthelloChart.table($('chartTable'), pts);
+    const filling = st.evals.some((e) => !e.pass && e.val == null);
+    $('chartMeta').textContent = filling ? '評価値を計算中…' : '黒から見た評価値（＋黒有利／−白有利）';
+  }
+
   // ---------- 描画 ----------
   function render() {
-    renderBoard(); renderStatus(); renderReview(); renderCands();
+    renderBoard(); renderStatus(); renderReview(); renderCands(); renderChart();
     $('kifu').textContent = st.moves.length ? st.moves.join(' ') : '—';
   }
 
@@ -322,6 +362,9 @@
   $('hintMode').addEventListener('change', () => { savePrefs(); render(); });
   $('confirm').addEventListener('change', () => { savePrefs(); st.selected = -1; render(); });
   $('undo').addEventListener('click', undo);
+  $('chartTableBox').addEventListener('toggle', renderChart);
+  let rz = 0;
+  window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(renderChart, 150); });
   $('loadKifu').addEventListener('click', () => loadKifu($('kifuInput').value));
   $('copyKifu').addEventListener('click', () => {
     const text = st.moves.filter((m) => m !== 'pass').join('');

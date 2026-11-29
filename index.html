@@ -27,6 +27,8 @@
   --r-ok: #6b7770;
   --r-dubious: #c07a12;
   --r-bad: #c2362f;
+  --adv-black: #2f6db3;
+  --adv-white: #c4453a;
   --font-body: "Zen Kaku Gothic New", "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif;
   --font-display: "Dela Gothic One", "Zen Kaku Gothic New", "Hiragino Sans", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
@@ -35,14 +37,14 @@
   :root:not([data-theme="light"]) {
     --bg: #121714; --surface: #1a211c; --surface-2: #202923; --fg: #e5ebe6; --muted: #9aa89e; --line: #2f3a33;
     --felt: #1b5f40; --felt-dark: #134530; --felt-line: #0a2a1b; --accent: #d8a64a;
-    --r-best: #2fbf86; --r-good: #5a9be0; --r-ok: #8f9b94; --r-dubious: #e0a13a; --r-bad: #e3605a;
+    --r-best: #2fbf86; --r-good: #5a9be0; --r-ok: #8f9b94; --r-dubious: #e0a13a; --r-bad: #e3605a; --adv-black: #5a8fd0; --adv-white: #df6a5e;
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
   --bg: #121714; --surface: #1a211c; --surface-2: #202923; --fg: #e5ebe6; --muted: #9aa89e; --line: #2f3a33;
   --felt: #1b5f40; --felt-dark: #134530; --felt-line: #0a2a1b; --accent: #d8a64a;
-  --r-best: #2fbf86; --r-good: #5a9be0; --r-ok: #8f9b94; --r-dubious: #e0a13a; --r-bad: #e3605a;
+  --r-best: #2fbf86; --r-good: #5a9be0; --r-ok: #8f9b94; --r-dubious: #e0a13a; --r-bad: #e3605a; --adv-black: #5a8fd0; --adv-white: #df6a5e;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -145,6 +147,24 @@ details.glossary dd { margin: 0; color: var(--fg); }
 .thinking { color: var(--accent); font-weight: 700; }
 #engine[data-status="edax"] { color: var(--r-best); }
 #engine[data-status="loading"] { color: var(--accent); }
+.chart { position: relative; width: 100%; min-width: 0; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.ch-gridline { stroke: var(--line); stroke-width: 1; }
+.ch-zero { stroke: var(--muted); stroke-width: 1; }
+.ch-tick { fill: var(--muted); font-size: 11px; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.ch-side { font-size: 11px; font-weight: 700; fill: var(--muted); }
+.ch-area-b { fill: var(--adv-black); opacity: .28; }
+.ch-area-w { fill: var(--adv-white); opacity: .28; }
+.ch-line { fill: none; stroke: var(--fg); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.ch-dot { stroke: var(--surface); stroke-width: 2; }
+.ch-dot-bad { fill: var(--r-bad); } .ch-dot-dubious { fill: var(--r-dubious); }
+.ch-dot-last { fill: var(--fg); } .ch-dot-focus { fill: var(--accent); }
+.ch-hair { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.ch-tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; font-size: .82rem; line-height: 1.5; box-shadow: 0 2px 8px rgba(0,0,0,.15); white-space: nowrap; z-index: 3; }
+.ch-tip-h { font-weight: 700; }
+.chart-table-wrap { overflow-x: auto; max-height: 260px; overflow-y: auto; }
+.ch-table { border-collapse: collapse; font-size: .85rem; width: 100%; font-variant-numeric: tabular-nums; }
+.ch-table th, .ch-table td { text-align: left; padding: 2px 8px; border-bottom: 1px solid var(--line); }
 @media (prefers-reduced-motion: reduce) { .disc { transition: none; } }
 </style>
 </head>
@@ -185,6 +205,11 @@ details.glossary dd { margin: 0; color: var(--fg); }
         </select>
         <label class="chk"><input type="checkbox" id="confirm"> 解説を読んでから打つ</label>
       </div>
+      <div class="panel">
+        <div class="panel-head"><h2>形勢グラフ</h2><span class="meta" id="chartMeta"></span></div>
+        <div class="chart" id="chart"></div>
+        <details id="chartTableBox"><summary class="meta">数値を表で見る</summary><div id="chartTable" class="chart-table-wrap"></div></details>
+      </div>
     </div>
 
     <div class="col">
@@ -216,6 +241,7 @@ details.glossary dd { margin: 0; color: var(--fg); }
           <dt>X打ち・C打ち</dt><dd>隅が空いているときに隅の斜め隣（X）や隣（C）に打つこと。隅を相手に渡す原因になりやすい。</dd>
           <dt>偶数理論</dt><dd>終盤、空きマスが奇数個の領域に先に打つと、その領域の最後の1手を自分が打てることが多く有利になる。</dd>
           <dt>確定石</dt><dd>もう返されることのない石。隅から辺に沿って広がる。</dd>
+          <dt>形勢グラフ</dt><dd>各手を打った後の評価値（黒から見た石差）の推移。上の青い部分が黒有利、下の赤い部分が白有利。橙・赤の点は疑問手・悪手。グラフをなぞると各手の詳細が出る。</dd>
           <dt>評価値</dt><dd>その手を打った場合の最終的な石差の予想（手番側から見て。＋なら勝ち、−なら負けの見込み）。最善手との差で「最善・好手・普通・疑問手・悪手」を付けている。Edax使用時は中盤でもほぼ正確で、終盤は完全読みで正確な石差を表示する。</dd>
           <dt>定石ブック</dt><dd>序盤の局面とその評価値を集めたデータ（Edax形式、約207万局面）。ブックに載っている手は盤上の数字に金色の枠を付け、一覧に「定石」と表示する。評価値はブックの値を使う。</dd>
           <dt>Edax</dt><dd>Richard Delorme氏による世界トップクラスのオセロエンジン（GPL-3.0）。WebAssemblyでブラウザ内で動かしている。読み込めない環境では内蔵AIを使う。</dd>
@@ -230,6 +256,7 @@ details.glossary dd { margin: 0; color: var(--fg); }
 <script src="src/explain.js"></script>
 <script src="src/book.js"></script>
 <script src="src/engine.js"></script>
+<script src="src/chart.js"></script>
 <script src="src/app.js"></script>
 </body>
 </html>
