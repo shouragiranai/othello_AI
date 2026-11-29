@@ -4,11 +4,23 @@
 'use strict';
 let M = null, out = 0;
 
-async function loadEval(url) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error('評価データを取得できません (' + res.status + ')');
+// 評価データの置き方: eval.dat.gz（通常）か、.gz を base64 にした eval.dat.gz.b64.txt（.gzを配信できない場所向け）
+async function fetchEvalBytes(base) {
+  let res = await fetch(base + 'eval.dat.gz').catch(() => null);
+  if (res && res.ok) return new Uint8Array(await res.arrayBuffer());
+  res = await fetch(base + 'eval.dat.gz.b64.txt').catch(() => null);
+  if (res && res.ok) {
+    const bin = atob((await res.text()).replace(/\s+/g, ''));
+    const buf = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+    return buf;
+  }
+  throw new Error('評価データを取得できません');
+}
+
+async function loadEval(base) {
   // .gz を展開（DecompressionStream 対応ブラウザ）。サーバ側で展開済みの場合もあるので先頭を見て判定
-  const buf = new Uint8Array(await res.arrayBuffer());
+  const buf = await fetchEvalBytes(base);
   if (buf[0] === 0x1f && buf[1] === 0x8b) {
     if (typeof DecompressionStream === 'undefined') throw new Error('このブラウザは圧縮データの展開に対応していません');
     const ds = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
@@ -20,7 +32,7 @@ async function loadEval(url) {
 async function init(base) {
   importScripts(base + 'edax.js');
   M = await self.createEdax({ locateFile: (f) => base + f, print: () => {}, printErr: () => {} });
-  const data = await loadEval(base + 'eval.dat.gz');
+  const data = await loadEval(base);
   M.FS.writeFile('/eval.dat', data);
   M.ccall('ew_init', 'number', ['string', 'number'], ['/eval.dat', 19]);
   out = M._malloc(4 * 4 * 64);
